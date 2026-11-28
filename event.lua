@@ -668,7 +668,46 @@ end
 -- Không sửa save, mạng, customers metadata, máy/pad, collision hoặc cách tính reward.
 local visualEdits={}
 local visualInstalled=false
+-- Xóa hình khối nhà khác phía client; giữ cây plot, sàn và máy game tham chiếu.
+local function pruneOtherHouses(a)
+    if not enabled("EventStoreOptimize") or a.instancing.GetInstanceID()~="MysteryStore" then return end
+    local own=a.base.Plot()
+    if not own or own:IsDestroyed() or own:GetOwner()~=a.player then return end
+    local count=0
+    for _,plot in ipairs(a.base.All()) do
+        if plot~=own and not plot:IsDestroyed() then
+            local model=plot:GetModel()
+            local sections=model and model:FindFirstChild("Sections")
+            if sections then
+                for _,level in ipairs(sections:GetChildren()) do
+                    local number=level.Name:match("^Level(%d+)$")
+                    if number then
+                        for _,name in ipairs({"Level"..number,"Base"..number}) do
+                            local scenery=level:FindFirstChild(name)
+                            if scenery then
+                                for _,part in ipairs(scenery:GetDescendants()) do
+                                    if not enabled("EventStoreOptimize") or a.base.Plot()~=own
+                                        or a.instancing.GetInstanceID()~="MysteryStore" then return end
+                                    if part:IsA("BasePart") and part.Anchored and part.Parent then
+                                        part:Destroy()
+                                        count+=1
+                                        controller.removedHouseParts=(controller.removedHouseParts or 0)+1
+                                        if count>=80 then return end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 local function restoreVisuals()
+    if controller.sceneryJob then
+        pcall(task.cancel,controller.sceneryJob)
+        controller.sceneryJob=nil
+    end
     for index=#visualEdits,1,-1 do
         local edit=visualEdits[index]
         -- Không ghi đè patch mới của script khác khi người dùng tắt/reload.
@@ -731,6 +770,14 @@ local function installVisuals()
     cosmetic(feature("Upgrades"),"FXScale",true)
     controller.optimizeCount=#visualEdits
     visualInstalled=true
+    controller.sceneryJob=task.defer(function()
+        while enabled("EventStoreOptimize") do
+            local ok,problem=pcall(pruneOtherHouses,a)
+            if not ok then report("scenery",problem) end
+            task.wait(2)
+        end
+        controller.sceneryJob=nil
+    end)
 end
 
 -- ============================================================================
@@ -844,7 +891,7 @@ controller.Status=function()
     local keep={}
     for id,count in pairs(boxKeep) do keep[id]=count end
     return {active=controller.active,flags=flags,movement=movement.mode,keepBoxes=keep,moving=lease and lease.flag,
-        optimizePatches=controller.optimizeCount or 0,
+        optimizePatches=controller.optimizeCount or 0,removedHouseParts=controller.removedHouseParts or 0,
         pending=session.pending,errors=controller.errors}
 end
 local function configure(settings)
