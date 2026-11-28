@@ -440,17 +440,22 @@ local function stockStep(c)
 end
 
 -- ============================================================================
--- [MS-MERCHANT] Chỉ mua loại decor chưa có trên kệ lẫn trong kho, giữ tiền nhà.
-local function ownedDecor(c)
-    local owned={}
-    -- Đồ khóa cũng đã thuộc người chơi: không mua trùng chỉ vì chưa được đặt.
+-- [MS-MERCHANT] Mua đủ đồ lấp ô trống/thay món yếu, không mua dư để tích kho.
+local function merchantNeeded(c,id)
+    local value=c.api.decor.Value(id) or 0
+    local placed=c.plot:Save("Plinths") or {}
+    local need=0
+    for slot=1,c.api.decorDefs.PlinthCount(c.level) do
+        local current=placed[tostring(slot)] or placed[slot]
+        if not current or (c.api.decor.Value(current) or 0)<value then need+=1 end
+    end
+    -- Kể cả đồ khóa cũng được tính đã sở hữu để không mua dư vì khóa kho.
     for _,item in pairs(inventory(c.data,"Misc")) do
-        if item.id and (item._am or 1)>0 then owned[item.id]=true end
+        if c.api.decorDefs.Piece(item.id) and (c.api.decor.Value(item.id) or 0)>=value then
+            need-=item._am or 1
+        end
     end
-    for _,id in pairs(c.plot:Save("Plinths") or {}) do
-        if type(id)=="string" then owned[id]=true end
-    end
-    return owned
+    return need>0
 end
 local function merchantChoice(c,shelf)
     if type(shelf)~="table" or type(shelf.Offers)~="table" or type(shelf.Seed)~="number" then return end
@@ -458,7 +463,6 @@ local function merchantChoice(c,shelf)
     if enabled("EventStoreAutoLevel") and c.level<#c.api.definitions.LEVELS then
         reserve=c.api.buttons.Price(c.level+1) or 0
     end
-    local owned=ownedDecor(c)
     local best
     local missing,inStock,affordable,reserved=0,0,0,0
     for slot,offer in pairs(shelf.Offers) do
@@ -466,7 +470,7 @@ local function merchantChoice(c,shelf)
         local id=item and item.data and item.data.id
         local money=price and price.data
         if tonumber(slot) and offer.Stock and offer.Stock>0 and item and item.class=="Misc"
-            and c.api.decorDefs.Piece(id) and not owned[id]
+            and c.api.decorDefs.Piece(id) and merchantNeeded(c,id)
             and price and price.class=="Currency" and money and money.id=="MysteryStoreCoins" then
             local cost=money._am or 1
             local value=c.api.decor.Value(id) or 0
@@ -529,7 +533,7 @@ local function merchantStep(c)
         local item=offer and offer.ItemData
         return current and current.Seed==choice.seed and offer and offer.Stock>0
             and item and item.class=="Misc" and item.data and item.data.id==choice.id
-            and not ownedDecor(f)[choice.id] and f.coins-reserve>=choice.cost
+            and merchantNeeded(f,choice.id) and f.coins-reserve>=choice.cost
     end,machineSpot(c,"MysteryStoreDecorMerchant"))
 end
 
