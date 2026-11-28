@@ -579,8 +579,8 @@ local function boostStep(c)
         if os.clock()<(session.nextAt[p.key] or 0) then continue end
         local count=math.min(p.before,session.boostBatch[p.uid] or p.before)
         local sent=dispatch(c,flag,p,function(f)
-            for _,item in pairs(f.api.items.Consumable(p.id):FindAny() or {}) do
-                if item:GetUID()==p.uid and not item:IsLocked() then
+            for _,item in pairs(f.api.items.Consumable(p.id):SetTier(p.tier):FindAny() or {}) do
+                if item:GetUID()==p.uid and item:GetTier()==p.tier and not item:IsLocked() then
                     local accepted,message=f.api.consumables.Consume(item,count)
                     if accepted==false then
                         -- Server từ chối lô lớn: thử lô nhỏ hơn sau cooldown, vẫn dùng tới hết.
@@ -592,7 +592,7 @@ local function boostStep(c)
             return false,"Stack boost chưa sẵn sàng."
         end,function(f)
             local item=inventory(f.data,"Consumable")[p.uid]
-            return item and item.id==p.id and not item._lk and (item._am or 1)>=count
+            return item and item.id==p.id and (item.tn or 1)==p.tier and not item._lk and (item._am or 1)>=count
         end,nil,false,"boost")
         if sent then return end
     end
